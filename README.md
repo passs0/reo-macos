@@ -37,7 +37,7 @@ Requires an Apple Silicon Mac (macOS 14+ for the compiler GUI; macOS 12+ for the
 
 ```zsh
 brew install cmake ninja glslang spirv-tools molten-vk vulkan-headers
-git clone https://github.com/passs0/REO-macOS.git && cd REO-macOS
+git clone https://github.com/passs0/reo-macos.git && cd reo-macos
 ./MakeOutbreakApp.command
 ```
 
