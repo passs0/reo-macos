@@ -16,6 +16,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="GPL-3.0 License" /></a>
 </p>
 
+<p align="center">
+  <img src="assets/preview.png" width="600" alt="Outbreak Compiler" />
+</p>
+
 ---
 
 ## What it does
