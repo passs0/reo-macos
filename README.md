@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/passs0/reo-macos/releases/latest"><img src="https://img.shields.io/github/v/release/passs0/reo-macos?label=Latest%20Release&color=007AFF" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B%20%7C%20Apple%20Silicon-black?logo=apple" alt="macOS 14.0+ | Apple Silicon" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="GPL-3.0 License" /></a>
 </p>
@@ -19,10 +20,10 @@
 
 ## What it does
 
-- **Native Swift compiler app:** Open `MakeOutbreakApp.command` to launch **Outbreak Compiler**, build File #1, File #2, or both (or drop an existing `.app` to update without the ISO), and install directly to `/Applications`.
-- **4K supersampling & SMAA:** Renders at `4×` internal resolution by default with hardware SMAA, bilinear filtering toggle, and automatic cursor hiding when idle.
-- **macOS Game Mode:** Launches in native fullscreen so macOS 14+ automatically enables Game Mode and low-latency controller scheduling.
-- **ISO-independent bundle (~4.1 GB):** Uses `REO_GAME_PAK=1` and post-build size stripping (`-Osize`, `strip -rSTx`) so the `.iso` is not duplicated inside the `.app` and can be deleted after building. Saves live in `~/Library/Application Support/OutbreakRecomp/`.
+- **Native Swift compiler app:** Open `MakeOutbreakApp.command` to launch **Outbreak Compiler**, build File #1, File #2, or both (or drop an existing `.app` to update without the ISO), pick custom cover art, and install directly to `/Applications`.
+- **4K supersampling & SMAA:** Renders at `4×` internal resolution by default (`1×`, `2×`, or `4×` selectable) with SMAA or FXAA anti-aliasing, a bilinear smoothing toggle, and automatic cursor hiding when idle.
+- **macOS Game Mode:** Launches in native fullscreen by default so macOS 14+ automatically enables Game Mode and low-latency controller scheduling.
+- **ISO-independent bundle (~4.1 GB):** Packages the extracted game data inside the `.app` without duplicating the `.iso`, strips debug symbols from the compiled binary (`strip -rSTx`), and cleans temporary build artifacts so the `.iso` can be deleted after building. Saves live in `~/Library/Application Support/OutbreakRecomp/`.
 
 ## Supported ISOs
 
@@ -33,37 +34,49 @@ Provide your own legally dumped NTSC-U disc image (no game data or ISOs are incl
 
 ## Install
 
-Requires an Apple Silicon Mac (macOS 14+ for the compiler GUI; macOS 12+ for the generated game app), Xcode Command Line Tools (`xcode-select --install`), and Homebrew build tools:
+Requires an Apple Silicon Mac (macOS 14+ for **Outbreak Compiler**; macOS 12+ for the generated game app), Xcode Command Line Tools (`xcode-select --install`), and [Homebrew](https://brew.sh):
 
 ```zsh
-brew install cmake ninja glslang spirv-tools molten-vk vulkan-headers
 git clone https://github.com/passs0/reo-macos.git && cd reo-macos
 ./MakeOutbreakApp.command
 ```
 
-Or build or update an existing `.app` from the command line:
+Missing Homebrew build tools (`cmake`, `ninja`, `glslang`, `spirv-tools`, `molten-vk`, `vulkan-headers`) are installed automatically by the compiler on first run, or you can install them upfront with `brew install`.
+
+You can also build or update an existing `.app` from the command line:
 
 ```zsh
 ./MakeOutbreakApp.command "/path/to/Resident Evil Outbreak.iso"
 ./MakeOutbreakApp.command "/Applications/Resident Evil Outbreak.app"
-# Optional flags: --modern-controls | --resolution 2 | --cover "/path/to/art.jpg" | -o ~/Desktop
+# Optional flags: --modern-controls | --resolution {1,2,4} | --post-aa {smaa,fxaa,none} | --no-linear-filter | --windowed | --cover "/path/to/art.jpg" | -o ~/Desktop | --keep-build-cache
 ```
-
-*(Pass `--install-deps` if you want the compiler script to install Homebrew dependencies automatically. CMake also auto-detects Homebrew `vulkan-headers` and `molten-vk` paths on both Apple Silicon (`/opt/homebrew/opt`) and Intel (`/usr/local/opt`) Macs.)*
 
 ## Controls & Shortcuts
 
-- **`F1`:** Open/close native macOS Overlay (Settings & Live Cheats)
+- **`F1`:** Open/close native macOS Overlay (`Esc` also closes) for Controls, Anti-Aliasing, Fullscreen, and Live Cheats *(live cheat toggles require launching with `REO_CHEATS_FILE`, and Infinite Escape Time also requires `builtin escape` in that file)*
 - **`F2`:** Toggle bilinear smoothing
-- **`F3`:** Switch between original PS2 controls and Modern Controls (`L2` aim, `L2+R2` shoot, `L3` run)
-- **`F4`:** Toggle SMAA anti-aliasing
-- **`F11` / `Ctrl+Cmd+F`:** Toggle native fullscreen / Apple Game Mode
+- **`F3`:** Switch between original PS2 controls and Modern Controls (`L2` aim, `L2+R2` shoot, `L3`/`Square` run)
+- **`F4`:** Toggle post-processing anti-aliasing (`SMAA`/`FXAA`)
+- **`F11`:** Toggle native fullscreen / Apple Game Mode
 
-Connected PS4, PS5, Xbox, and Switch Pro controllers work out of the box. Keyboard defaults: `WASD` move, `Q` run, `Space` action/confirm, `2` aim, `E` back, `R` inventory, `4` tackle, `1`/`3` switch target, Arrow keys callouts, `Return` pause, `Delete` map.
+Connected PS4, PS5, Xbox, and Switch Pro controllers work out of the box. Keyboard defaults: `WASD` move, `Q` run, `Space` action/confirm, `2` aim, `E` back, `R` inventory, `4` tackle, `1`/`3` switch target, `Z`/`X` `L3`/`R3`, Arrow keys callouts, `Return` pause, `Delete` map.
 
 ## Cheats
 
-Create a plain text file (for example `~/Library/Application Support/OutbreakRecomp/cheats.txt`) starting with `REO-CHEATS-2` and any built-ins you want (`health`, `infection`, `ammo`, `unlock`, `points`, `escape`), then launch with `REO_CHEATS_FILE`:
+Create a plain text file (for example `~/Library/Application Support/OutbreakRecomp/cheats.txt`) starting with `REO-CHEATS-2` and one `builtin <name>` entry per line:
+
+```text
+REO-CHEATS-2
+builtin health
+builtin infection
+builtin ammo
+builtin unlock
+builtin points
+builtin escape
+builtin file3
+```
+
+Available built-ins: `builtin health`, `builtin infection`, `builtin ammo`, `builtin unlock`, `builtin points`, `builtin escape`, and `builtin file3` (File #2 only: unlocks hidden File #3 characters). Launch with `REO_CHEATS_FILE` (which also enables the live cheat toggles in the `F1` overlay):
 
 ```zsh
 REO_CHEATS_FILE="$HOME/Library/Application Support/OutbreakRecomp/cheats.txt" open "/Applications/Resident Evil Outbreak.app"
