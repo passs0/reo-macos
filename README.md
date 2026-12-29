@@ -1,7 +1,7 @@
 <p align="center">
-  <img src="media/icons/file1-icon.jpg" width="140" alt="Resident Evil Outbreak" />
+  <img src="assets/icon_file1_mac.png" width="160" height="160" alt="Resident Evil Outbreak" />
   &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="media/icons/file2-icon.jpg" width="140" alt="Resident Evil Outbreak File #2" />
+  <img src="assets/icon_file2_mac.png" width="160" height="160" alt="Resident Evil Outbreak File #2" />
 </p>
 
 <h1 align="center">REO-macOS</h1>

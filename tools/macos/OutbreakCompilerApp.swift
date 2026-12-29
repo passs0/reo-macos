@@ -363,24 +363,229 @@ enum CompilerCore {
         return moltenURL
     }
 
-    static func generateIcns(from imageURL: URL, to outputIcns: URL) throws {
+    private static func writeSquarePNG(from imageURL: URL, to outputURL: URL, size: Int = 1024) throws {
+        guard let image = NSImage(contentsOf: imageURL) else {
+            throw CompilerError.message("Could not load cover image: \(imageURL.path)")
+        }
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: size,
+            pixelsHigh: size,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            throw CompilerError.message("Failed to allocate bitmap for icon generation.")
+        }
+        rep.size = NSSize(width: size, height: size)
+
+        var srcRect = NSRect(origin: .zero, size: image.size)
+        if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let pw = CGFloat(cgImage.width)
+            let ph = CGFloat(cgImage.height)
+            let side = min(pw, ph)
+            srcRect = NSRect(x: (pw - side) * 0.5, y: (ph - side) * 0.5, width: side, height: side)
+            guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+                throw CompilerError.message("Failed to create graphics context for icon generation.")
+            }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            ctx.imageInterpolation = .high
+            ctx.cgContext.clear(CGRect(x: 0, y: 0, width: size, height: size))
+            let nsCropped = NSImage(cgImage: cgImage, size: NSSize(width: pw, height: ph))
+            nsCropped.draw(
+                in: NSRect(x: 0, y: 0, width: size, height: size),
+                from: srcRect,
+                operation: .sourceOver,
+                fraction: 1.0
+            )
+            NSGraphicsContext.restoreGraphicsState()
+        } else {
+            let iw = image.size.width
+            let ih = image.size.height
+            let side = min(iw, ih)
+            if side > 0 {
+                srcRect = NSRect(x: (iw - side) * 0.5, y: (ih - side) * 0.5, width: side, height: side)
+            }
+            guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+                throw CompilerError.message("Failed to create graphics context for icon generation.")
+            }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            ctx.imageInterpolation = .high
+            image.draw(
+                in: NSRect(x: 0, y: 0, width: size, height: size),
+                from: srcRect,
+                operation: .sourceOver,
+                fraction: 1.0
+            )
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            throw CompilerError.message("Failed to encode square icon PNG.")
+        }
+        try pngData.write(to: outputURL)
+    }
+
+    private static func writeSquirclePNG(from squarePNG: URL, to outputURL: URL, size: Int = 1024) throws {
+        guard let image = NSImage(contentsOf: squarePNG) else {
+            throw CompilerError.message("Could not load square cover image: \(squarePNG.path)")
+        }
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: size,
+            pixelsHigh: size,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            throw CompilerError.message("Failed to allocate bitmap for squircle icon.")
+        }
+        rep.size = NSSize(width: size, height: size)
+
+        let scale = CGFloat(size) / 1024.0
+        let bodyRect = NSRect(x: 100.0 * scale, y: 100.0 * scale, width: 824.0 * scale, height: 824.0 * scale)
+        let cornerRadius = 184.3 * scale
+        let squirclePath = NSBezierPath(roundedRect: bodyRect, xRadius: cornerRadius, yRadius: cornerRadius)
+
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            throw CompilerError.message("Failed to create graphics context for squircle icon.")
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+        let cg = ctx.cgContext
+        cg.clear(CGRect(x: 0, y: 0, width: size, height: size))
+
+        // Subtle macOS drop shadow beneath the squircle body
+        cg.saveGState()
+        let shadow = NSShadow()
+        shadow.shadowOffset = NSSize(width: 0, height: -10.0 * scale)
+        shadow.shadowBlurRadius = 20.0 * scale
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+        shadow.set()
+        NSColor.black.setFill()
+        squirclePath.fill()
+        cg.restoreGState()
+
+        // Clip artwork to the squircle
+        cg.saveGState()
+        squirclePath.addClip()
+        image.draw(in: bodyRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+
+        // Subtle inner rim so dark covers stand out cleanly on dark wallpapers
+        let rimPath = NSBezierPath(
+            roundedRect: bodyRect.insetBy(dx: 0.75 * scale, dy: 0.75 * scale),
+            xRadius: cornerRadius - 0.75 * scale,
+            yRadius: cornerRadius - 0.75 * scale
+        )
+        rimPath.lineWidth = 1.5 * scale
+        NSColor.white.withAlphaComponent(0.14).setStroke()
+        rimPath.stroke()
+        cg.restoreGState()
+
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            throw CompilerError.message("Failed to encode squircle icon PNG.")
+        }
+        try pngData.write(to: outputURL)
+    }
+
+    static func generateAppIcon(from imageURL: URL, into resourcesDir: URL, forceFallback: Bool = false) throws -> Bool {
         let fm = FileManager.default
-        let tmpDir = fm.temporaryDirectory.appendingPathComponent("reo_icns_\(UUID().uuidString)")
+        let icnsDest = resourcesDir.appendingPathComponent("AppIcon.icns")
+        let carDest = resourcesDir.appendingPathComponent("Assets.car")
+        try? fm.removeItem(at: icnsDest)
+        try? fm.removeItem(at: carDest)
+
+        if imageURL.pathExtension.lowercased() == "icns" {
+            try fm.copyItem(at: imageURL, to: icnsDest)
+            return false
+        }
+
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("reo_icon_\(UUID().uuidString)")
         try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmpDir) }
 
-        let basePNG = tmpDir.appendingPathComponent("base.png")
-        let squarePNG = tmpDir.appendingPathComponent("square.png")
-        try runSync("/usr/bin/sips", args: ["-s", "format", "png", imageURL.path, "--out", basePNG.path])
-        try runSync("/usr/bin/sips", args: ["-z", "1024", "1024", basePNG.path, "--out", squarePNG.path])
+        let squarePNG = tmpDir.appendingPathComponent("cover.png")
+        try writeSquarePNG(from: imageURL, to: squarePNG, size: 1024)
+
+        // Prefer Xcode actool to compile a native macOS 26/27 dynamic .icon (Assets.car + AppIcon.icns)
+        if !forceFallback, (try? runCapture("/usr/bin/xcrun", args: ["--find", "actool"])) != nil {
+            let iconBundle = tmpDir.appendingPathComponent("AppIcon.icon")
+            let iconAssets = iconBundle.appendingPathComponent("Assets")
+            try fm.createDirectory(at: iconAssets, withIntermediateDirectories: true)
+            try fm.copyItem(at: squarePNG, to: iconAssets.appendingPathComponent("cover.png"))
+
+            let iconJSON = """
+            {
+              "fill" : {
+                "solid" : "extended-gray:0.00000,1.00000"
+              },
+              "groups" : [
+                {
+                  "layers" : [
+                    {
+                      "image-name" : "cover.png",
+                      "name" : "cover"
+                    }
+                  ]
+                }
+              ],
+              "supported-platforms" : {
+                "circles" : [
+                  "watchOS"
+                ],
+                "squares" : "shared"
+              }
+            }
+            """
+            try iconJSON.write(to: iconBundle.appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
+
+            let partialPlist = tmpDir.appendingPathComponent("partial.plist")
+            try? runSync("/usr/bin/xcrun", args: [
+                "actool", iconBundle.path,
+                "--compile", resourcesDir.path,
+                "--app-icon", "AppIcon",
+                "--compress-pngs",
+                "--include-all-app-icons",
+                "--enable-on-demand-resources", "NO",
+                "--development-region", "en",
+                "--target-device", "mac",
+                "--minimum-deployment-target", "12.0",
+                "--platform", "macosx",
+                "--output-partial-info-plist", partialPlist.path,
+            ])
+
+            if fm.fileExists(atPath: carDest.path) && fm.fileExists(atPath: icnsDest.path) {
+                return true
+            }
+            try? fm.removeItem(at: carDest)
+            try? fm.removeItem(at: icnsDest)
+        }
+
+        // Command-Line-Tools-only fallback: render a clean macOS squircle into AppIcon.icns
+        let squirclePNG = tmpDir.appendingPathComponent("squircle.png")
+        try writeSquirclePNG(from: squarePNG, to: squirclePNG, size: 1024)
 
         let iconset = tmpDir.appendingPathComponent("AppIcon.iconset")
         try fm.createDirectory(at: iconset, withIntermediateDirectories: true)
         for size in [16, 32, 64, 128, 256, 512] {
-            try runSync("/usr/bin/sips", args: ["-z", "\(size)", "\(size)", squarePNG.path, "--out", iconset.appendingPathComponent("icon_\(size)x\(size).png").path])
-            try runSync("/usr/bin/sips", args: ["-z", "\(size * 2)", "\(size * 2)", squarePNG.path, "--out", iconset.appendingPathComponent("icon_\(size)x\(size)@2x.png").path])
+            try runSync("/usr/bin/sips", args: ["-z", "\(size)", "\(size)", squirclePNG.path, "--out", iconset.appendingPathComponent("icon_\(size)x\(size).png").path])
+            try runSync("/usr/bin/sips", args: ["-z", "\(size * 2)", "\(size * 2)", squirclePNG.path, "--out", iconset.appendingPathComponent("icon_\(size)x\(size)@2x.png").path])
         }
-        try runSync("/usr/bin/iconutil", args: ["-c", "icns", iconset.path, "-o", outputIcns.path])
+        try runSync("/usr/bin/iconutil", args: ["-c", "icns", iconset.path, "-o", icnsDest.path])
+        return false
     }
 
     static func packageApp(
@@ -449,18 +654,26 @@ enum CompilerCore {
             try fm.copyItem(at: dataDir, to: resData)
         }
 
-        // 4. AppIcon.icns
-        let icnsDest = resources.appendingPathComponent("AppIcon.icns")
-        if let custom = options.customCover, fm.fileExists(atPath: custom.path) {
-            try generateIcns(from: custom, to: icnsDest)
-        } else {
-            let localIcon = repoRoot.appendingPathComponent(profile.localIconRel)
-            let fallbackIcon = repoRoot.appendingPathComponent("media/icons/app-icon.png")
-            if fm.fileExists(atPath: localIcon.path) {
-                try generateIcns(from: localIcon, to: icnsDest)
-            } else if fm.fileExists(atPath: fallbackIcon.path) {
-                try generateIcns(from: fallbackIcon, to: icnsDest)
+        // 4. AppIcon (dynamic Assets.car + AppIcon.icns via actool, or squircle AppIcon.icns fallback)
+        var hasAppIcon = false
+        var hasAssetCatalog = false
+        let iconSource: URL? = {
+            if let custom = options.customCover, fm.fileExists(atPath: custom.path) {
+                return custom
             }
+            let localIcon = repoRoot.appendingPathComponent(profile.localIconRel)
+            if fm.fileExists(atPath: localIcon.path) {
+                return localIcon
+            }
+            let fallbackIcon = repoRoot.appendingPathComponent("media/icons/app-icon.png")
+            if fm.fileExists(atPath: fallbackIcon.path) {
+                return fallbackIcon
+            }
+            return nil
+        }()
+        if let iconSource {
+            hasAssetCatalog = try generateAppIcon(from: iconSource, into: resources)
+            hasAppIcon = true
         }
 
         // 5. Launch Script
@@ -513,12 +726,11 @@ enum CompilerCore {
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: runner.path)
 
         // 6. Info.plist & PkgInfo
-        let plist: [String: Any] = [
+        var plist: [String: Any] = [
             "CFBundleIdentifier": profile.bundleID,
             "CFBundleName": profile.title,
             "CFBundleDisplayName": profile.title,
             "CFBundleExecutable": "Outbreak",
-            "CFBundleIconFile": "AppIcon",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "1.0.21",
             "CFBundleVersion": "1.0.21",
@@ -526,6 +738,12 @@ enum CompilerCore {
             "NSHighResolutionCapable": true,
             "LSApplicationCategoryType": "public.app-category.games",
         ]
+        if hasAppIcon {
+            plist["CFBundleIconFile"] = "AppIcon"
+        }
+        if hasAssetCatalog {
+            plist["CFBundleIconName"] = "AppIcon"
+        }
         let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try plistData.write(to: contents.appendingPathComponent("Info.plist"))
         try Data("APPL????".utf8).write(to: contents.appendingPathComponent("PkgInfo"))
